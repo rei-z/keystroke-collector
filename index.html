@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keystroke Dynamics Data Collector</title>
+    <!-- 引入 Tailwind CSS 构建现代化 UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Fira Code 和 Inter 学术等宽/无衬线字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        /* 蓝白清新学术风格 */
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f8fafc; /* 浅柔和灰蓝背景 */
+            color: #1e293b; /* 深石板色字体 */
+        }
+        .mono {
+            font-family: 'Fira Code', 'Courier New', Courier, monospace;
+        }
+        /* 字符状态配置（蓝白经典对比） */
+        .char-default {
+            color: #94a3b8; /* 未输入：灰蓝色 */
+            border-bottom: 2px solid transparent;
+        }
+        .char-correct {
+            color: #0f172a; /* 正确：深蓝色，易读性极佳 */
+        }
+        .char-incorrect {
+            color: #dc2626; /* 错误：珊瑚红 */
+            background-color: rgba(220, 38, 38, 0.08); /* 淡红高亮背景 */
+        }
+        /* 经典皇家蓝闪烁打字光标 */
+        .caret {
+            border-left: 2px solid #2563eb;
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            50% { border-color: transparent; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between py-8 px-4">
+
+    <!-- 顶部学术标头 -->
+    <header class="max-w-4xl mx-auto w-full text-center mb-6">
+        <div class="inline-block bg-blue-50 border border-blue-100 px-4 py-1.5 rounded-full text-xs font-bold tracking-wider text-blue-700 uppercase mb-3">
+            MSc Project Experiment
+        </div>
+        <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">Keystroke Dynamics Data Collector</h1>
+        <p class="text-sm text-slate-500 mt-2 font-medium">
+            指导教师: Emma Li | 本实验不涉及隐私，仅捕获按键触发的微观时间戳（毫秒级精度）。
+        </p>
+    </header>
+
+    <!-- 主要交互区域 -->
+    <main class="max-w-4xl mx-auto w-full bg-white rounded-2xl shadow-xl shadow-slate-200/50 p-6 border border-slate-200/80 my-auto">
+        
+        <!-- 第一步：配置实验环境 -->
+        <section id="setup-section" class="space-y-6">
+            <h2 class="text-xl font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+                <span class="text-blue-600">01.</span> 实验环境设置 (Setup)
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- 志愿者编号 -->
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        您的志愿者代号 (User ID)
+                    </label>
+                    <input type="text" id="user-id-input" placeholder="例如: P01, P02..." 
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all mono">
+                    <p class="text-xs text-slate-400 mt-1.5">请输入您分配到的代号（通常为 P01 - P12）。</p>
+                </div>
+                <!-- 键盘类型选择 -->
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        当前使用的物理键盘 (Keyboard Type)
+                    </label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="keyboard_type" value="Laptop" checked class="sr-only peer">
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center text-sm font-semibold text-slate-600 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:text-blue-700 transition-all hover:bg-slate-100">
+                                💻 笔记本自带键盘
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="keyboard_type" value="External" class="sr-only peer">
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center text-sm font-semibold text-slate-600 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:text-blue-700 transition-all hover:bg-slate-100">
+                                ⌨️ 外接独立键盘
+                            </div>
+                        </label>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1.5">物理键程的不同会对数据产生显著影响，这是本实验的核心研究变量。</p>
+                </div>
+            </div>
+            
+            <button id="start-btn" class="w-full bg-blue-600 text-white font-bold py-3.5 px-6 rounded-xl hover:bg-blue-750 transition-all shadow-lg shadow-blue-600/10">
+                进入测试界面 (Start Test)
+            </button>
+        </section>
+
+        <!-- 第二步：打字测试控制台 -->
+        <section id="test-section" class="hidden space-y-6">
+            <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+                <h2 class="text-xl font-bold text-slate-900 flex items-center gap-2">
+                    <span class="text-blue-600">02.</span> 打字输入面板 (Console)
+                </h2>
+                <div class="text-xs bg-blue-50 px-3 py-1.5 rounded-lg text-blue-700 font-semibold mono">
+                    采样率: High-Precision Performance API
+                </div>
+            </div>
+
+            <div class="bg-blue-50/50 border border-blue-100/80 text-blue-800 rounded-xl p-4 text-xs space-y-1">
+                <p class="font-bold flex items-center gap-1">💡 实验打字说明:</p>
+                <p>1. 请使用<b>自然、平常的打字习惯</b>完成下方的句子。无需刻意追求极速。</p>
+                <p>2. 支持使用 <b>Backspace (退格键)</b> 修改错字。系统会自动捕获退格行为并在后台清洗对齐。</p>
+            </div>
+
+            <!-- 动态高亮输入框 -->
+            <div class="relative bg-slate-50 rounded-xl p-6 border border-slate-200 focus-within:ring-4 focus-within:ring-blue-50 focus-within:border-blue-500 transition-all">
+                <!-- 隐藏的 textarea 负责接收真实敲击事件 -->
+                <textarea id="hidden-textarea" class="absolute inset-0 opacity-0 w-full h-full cursor-default resize-none" autofocus></textarea>
+                <!-- 显示层负责渲染漂亮的高亮排版 -->
+                <div id="text-display" class="mono text-xl tracking-wide leading-relaxed select-none pointer-events-none break-words min-h-[80px]">
+                    <!-- 动态注入的文本 -->
+                </div>
+            </div>
+
+            <!-- 数据实时反馈 -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
+                    <span class="block text-[10px] uppercase font-bold text-slate-400">字符进度 (Progress)</span>
+                    <span id="stat-progress" class="text-lg font-bold text-slate-800 mono">0 / 81</span>
+                </div>
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
+                    <span class="block text-[10px] uppercase font-bold text-slate-400">按键时长 (Hold Time)</span>
+                    <span id="stat-hold" class="text-lg font-bold text-blue-600 mono">0 ms</span>
+                </div>
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
+                    <span class="block text-[10px] uppercase font-bold text-slate-400">飞行时间 (Flight Time)</span>
+                    <span id="stat-flight" class="text-lg font-bold text-blue-600 mono">0 ms</span>
+                </div>
+                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-center">
+                    <span class="block text-[10px] uppercase font-bold text-slate-400">退格次数 (Backspace)</span>
+                    <span id="stat-backspaces" class="text-lg font-bold text-red-500 mono">0 次</span>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button id="reset-btn" class="flex-1 bg-red-50 border border-red-100 text-red-600 hover:bg-red-100/80 font-bold py-3 px-6 rounded-xl transition-all">
+                    重置测试 (Reset)
+                </button>
+            </div>
+        </section>
+
+        <!-- 第三步：测试完成与数据导出 -->
+        <section id="result-section" class="hidden space-y-6">
+            <h2 class="text-xl font-bold text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+                <span class="text-blue-600">03.</span> 实验完成，导出数据 (Export)
+            </h2>
+
+            <div class="text-center py-4">
+                <div class="w-12 h-12 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl font-bold">
+                    ✓
+                </div>
+                <h3 class="text-lg font-bold text-slate-950">测试成功完成！(Data Captured!)</h3>
+                <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                    我们已捕获高精度的原始按键流。请点击下方按钮下载数据，并将文件发送给组长。
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <button id="download-btn" class="flex flex-col items-center justify-center bg-blue-600 text-white p-5 rounded-xl hover:bg-blue-700 transition-all font-bold shadow-lg shadow-blue-600/10">
+                    <span class="text-xl mb-1">📥</span>
+                    <span>下载原始数据 CSV (Download CSV)</span>
+                </button>
+
+                <button id="copy-btn" class="flex flex-col items-center justify-center bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 p-5 rounded-xl transition-all font-bold">
+                    <span class="text-xl mb-1">📋</span>
+                    <span>复制 CSV 数据 (Copy Data)</span>
+                </button>
+            </div>
+
+            <div class="space-y-2">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">
+                    原始数据实时预览 (CSV Live Preview)
+                </label>
+                <textarea id="csv-preview" readonly 
+                          class="w-full h-36 bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs font-semibold text-slate-500 focus:outline-none mono resize-none"></textarea>
+            </div>
+
+            <button id="restart-btn" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 px-6 rounded-xl transition-all">
+                开启下一次测试 (Take Another Test)
+            </button>
+        </section>
+
+    </main>
+
+    <footer class="max-w-4xl mx-auto w-full text-center mt-6 text-xs text-slate-400 font-medium">
+        University of Glasgow | Computing Science | MSc Project 2026
+    </footer>
+
+    <script>
+        const TARGET_TEXT = "continuous authentication secures my remote working portal using smart algorithms";
+        
+        let userId = "";
+        let keyboardType = "";
+        let activeTyping = false;
+        
+        let keystrokeRecords = [];
+        let keyPressTimestamps = {};
+        let lastReleaseTime = null;
+        let backspaceCount = 0;
+
+        const setupSection = document.getElementById('setup-section');
+        const testSection = document.getElementById('test-section');
+        const resultSection = document.getElementById('result-section');
+        const userIdInput = document.getElementById('user-id-input');
+        const textDisplay = document.getElementById('text-display');
+        const hiddenTextarea = document.getElementById('hidden-textarea');
+        const statProgress = document.getElementById('stat-progress');
+        const statHold = document.getElementById('stat-hold');
+        const statFlight = document.getElementById('stat-flight');
+        const statBackspaces = document.getElementById('stat-backspaces');
+        const csvPreview = document.getElementById('csv-preview');
+
+        document.getElementById('start-btn').addEventListener('click', startExperiment);
+        document.getElementById('reset-btn').addEventListener('click', resetTest);
+        document.getElementById('restart-btn').addEventListener('click', restartExperiment);
+        document.getElementById('download-btn').addEventListener('click', downloadCSV);
+        document.getElementById('copy-btn').addEventListener('click', copyCSVData);
+
+        document.addEventListener('click', () => {
+            if (activeTyping) hiddenTextarea.focus();
+        });
+
+        hiddenTextarea.addEventListener('keydown', e => {
+            if (!activeTyping) return;
+            const key = e.key;
+            const timeMs = performance.now();
+            if (keyPressTimestamps[key] !== undefined) return;
+            keyPressTimestamps[key] = timeMs / 1000.0;
+        });
+
+        hiddenTextarea.addEventListener('keyup', e => {
+            if (!activeTyping) return;
+            const key = e.key;
+            const timeMs = performance.now();
+            const releaseTimeSec = timeMs / 1000.0;
+
+            const pressTimeSec = keyPressTimestamps[key];
+            if (pressTimeSec === undefined) return;
+            delete keyPressTimestamps[key];
+
+            const holdTimeMs = (releaseTimeSec - pressTimeSec) * 1000.0;
+            let flightTimeMs = 0.0;
+            if (lastReleaseTime !== null) {
+                flightTimeMs = (pressTimeSec - lastReleaseTime) * 1000.0;
+            }
+            lastReleaseTime = releaseTimeSec;
+
+            let keyName = key;
+            if (keyName === ' ') keyName = 'Space';
+            if (keyName === 'Backspace') {
+                backspaceCount++;
+                keyName = 'Backspace';
+            }
+
+            keystrokeRecords.push({
+                User_ID: userId,
+                Keyboard_Type: keyboardType,
+                Key_Name: keyName,
+                Press_Time: pressTimeSec.toFixed(6),
+                Release_Time: releaseTimeSec.toFixed(6),
+                Hold_Time: holdTimeMs.toFixed(2),
+                Flight_Time: flightTimeMs.toFixed(2)
+            });
+
+            updateStats(holdTimeMs, flightTimeMs, backspaceCount);
+        });
+
+        hiddenTextarea.addEventListener('input', () => {
+            const currentInput = hiddenTextarea.value;
+            const textLength = currentInput.length;
+            const spans = textDisplay.childNodes;
+
+            for (let i = 0; i < spans.length; i++) {
+                spans[i].className = 'char-default';
+            }
+
+            for (let i = 0; i < textLength; i++) {
+                if (i >= spans.length) break;
+                if (currentInput[i] === TARGET_TEXT[i]) {
+                    spans[i].classList.add('char-correct');
+                } else {
+                    spans[i].classList.add('char-incorrect');
+                }
+            }
+
+            if (textLength < spans.length) {
+                spans[textLength].classList.add('caret');
+            }
+
+            statProgress.innerText = `${textLength} / ${TARGET_TEXT.length}`;
+
+            if (textLength >= TARGET_TEXT.length) {
+                activeTyping = false;
+                setTimeout(showResults, 300);
+            }
+        });
+
+        function initTextDisplay() {
+            textDisplay.innerHTML = '';
+            for (let i = 0; i < TARGET_TEXT.length; i++) {
+                const charSpan = document.createElement('span');
+                charSpan.innerText = TARGET_TEXT[i];
+                charSpan.className = 'char-default';
+                textDisplay.appendChild(charSpan);
+            }
+        }
+
+        function startExperiment() {
+            userId = userIdInput.value.trim().toUpperCase();
+            if (!userId) {
+                alert("请输入代号！");
+                return;
+            }
+            const kbdRadio = document.querySelector('input[name="keyboard_type"]:checked');
+            keyboardType = kbdRadio ? kbdRadio.value : "Unknown";
+
+            setupSection.classList.add('hidden');
+            testSection.classList.remove('hidden');
+            activeTyping = true;
+            resetTest();
+        }
+
+        function resetTest() {
+            keystrokeRecords = [];
+            keyPressTimestamps = {};
+            lastReleaseTime = null;
+            backspaceCount = 0;
+            hiddenTextarea.value = '';
+            initTextDisplay();
+            updateStats(0, 0, 0);
+            if (textDisplay.firstChild) textDisplay.firstChild.classList.add('caret');
+            setTimeout(() => hiddenTextarea.focus(), 50);
+        }
+
+        function restartExperiment() {
+            resultSection.classList.add('hidden');
+            setupSection.classList.remove('hidden');
+            activeTyping = false;
+        }
+
+        function updateStats(hold, flight, backspaces) {
+            statHold.innerText = `${hold.toFixed(0)} ms`;
+            statFlight.innerText = `${flight.toFixed(0)} ms`;
+            statBackspaces.innerText = `${backspaces} 次`;
+        }
+
+        function generateCSV() {
+            const headers = ["User_ID", "Keyboard_Type", "Key_Name", "Press_Time", "Release_Time", "Hold_Time", "Flight_Time"];
+            let csvRows = [headers.join(",")];
+            keystrokeRecords.forEach(r => {
+                csvRows.push([r.User_ID, r.Keyboard_Type, r.Key_Name, r.Press_Time, r.Release_Time, r.Hold_Time, r.Flight_Time].join(","));
+            });
+            return csvRows.join("\n");
+        }
+
+        function showResults() {
+            testSection.classList.add('hidden');
+            resultSection.classList.remove('hidden');
+            csvPreview.value = generateCSV();
+        }
+
+        function downloadCSV() {
+            const csvData = generateCSV();
+            const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", `${userId}_${keyboardType}_keystroke_raw.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function copyCSVData() {
+            csvPreview.select();
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) alert("数据包已复制到剪贴板！");
+                else alert("复制失败，请手动复制。");
+            } catch (err) {
+                alert("浏览器拒绝剪贴板访问权限，请手动复制预览框。");
+            }
+        }
+    </script>
+</body>
+</html>
