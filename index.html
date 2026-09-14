@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Keystroke Dynamics - Academic Collector</title>
+    <title>多模态键盘数据采集</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/wav-encoder@1.0.0/dist/wav-encoder.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400,500,600,700&family=Fira+Code:wght@400,500&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; }
         .mono { font-family: 'Fira Code', monospace; }
@@ -20,8 +21,8 @@
 <body class="min-h-screen flex flex-col items-center py-12 px-4">
 
     <header class="max-w-3xl w-full text-center mb-10">
-        <h1 class="text-3xl font-bold text-slate-900">零信任持续认证数据采集</h1>
-        <p class="text-slate-500 mt-2">严格执行: 3 轮采集 | 每一轮完成后自动打包下载</p>
+        <h1 class="text-3xl font-bold text-slate-900">多模态持续认证数据采集</h1>
+        <p class="text-slate-500 mt-2">严格执行: 3 轮采集 | 包含环境噪音检测与自动打包</p>
     </header>
 
     <main class="max-w-3xl w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
@@ -30,8 +31,8 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <input type="text" id="user-id" placeholder="志愿者 ID (如 P01)" class="w-full border rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500">
                 <select id="kbd-type" class="w-full border rounded-lg px-4 py-3 outline-none">
-                    <option value="Laptop">笔记本键盘</option>
-                    <option value="External">外接键盘</option>
+                    <option value="Laptop">笔记本薄膜键盘</option>
+                    <option value="External">外接机械键盘</option>
                 </select>
             </div>
             <button id="start-btn" class="w-full bg-blue-600 text-white font-bold py-3 rounded-xl hover:bg-blue-700 transition">开始第一轮测试</button>
@@ -56,10 +57,78 @@
     <script>
         const TARGET = "continuous authentication secures my remote working portal using smart algorithms";
         let trial = 1, trialsData = [], logs = [];
+        let mediaRecorder;
+        let currentAudioChunks = []; // 记录当前轮的音频
+        let allAudioBlobs = [];      // 保存所有轮的音频 Blob
+        let audioStartTime = 0;
         
+        // 噪音阈值
+        const NOISE_THRESHOLD = 0.02; 
+
         const display = document.getElementById('text-display');
         const textarea = document.getElementById('hidden-textarea');
 
+        // --- 核心新增：环境噪音检测 ---
+        async function checkEnvironmentNoise() {
+            return new Promise(async (resolve) => {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true } 
+                });
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const source = audioContext.createMediaStreamSource(stream);
+                const analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                source.connect(analyser);
+                const bufferLength = analyser.frequencyBinCount;
+                const dataArray = new Uint8Array(bufferLength);
+
+                console.log("🎙️ 正在检测环境噪音，请保持安静 2 秒...");
+                setTimeout(() => {
+                    analyser.getByteTimeDomainData(dataArray);
+                    let sum = 0;
+                    for(let i = 0; i < bufferLength; i++) {
+                        const val = (dataArray[i] - 128) / 128.0;
+                        sum += val * val;
+                    }
+                    const rms = Math.sqrt(sum / bufferLength);
+                    stream.getTracks().forEach(track => track.stop());
+                    audioContext.close();
+                    console.log(`环境噪音 RMS: ${rms.toFixed(4)}`);
+                    resolve(rms < NOISE_THRESHOLD);
+                }, 2000);
+            });
+        }
+
+        // --- 录音初始化 (只启动，不自动停止) ---
+        async function initAudio() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true } 
+                });
+                mediaRecorder = new MediaRecorder(stream);
+                currentAudioChunks = []; // 清空当前轮的音频缓存
+                
+                mediaRecorder.ondataavailable = event => {
+                    if (event.data.size > 0) currentAudioChunks.push(event.data);
+                };
+                
+                // 当录音停止时，将音频保存起来
+                mediaRecorder.onstop = () => {
+                    const audioBlob = new Blob(currentAudioChunks, { type: 'audio/webm' });
+                    allAudioBlobs.push(audioBlob); // 存入总列表
+                    console.log(`✅ 第 ${trial} 轮音频已保存`);
+                };
+
+                mediaRecorder.start();
+                audioStartTime = performance.now();
+                console.log(`🎙️ 第 ${trial} 轮录音已开始`);
+            } catch (err) {
+                console.error("无法访问麦克风:", err);
+                alert("无法访问麦克风，请检查浏览器权限。");
+            }
+        }
+
+        // --- 渲染文本逻辑 ---
         function renderText(currentVal) {
             display.innerHTML = '';
             TARGET.split('').forEach((c, i) => {
@@ -72,31 +141,70 @@
             });
         }
 
-        document.getElementById('start-btn').onclick = () => {
-            if(!document.getElementById('user-id').value) return alert("请输入志愿者 ID");
+        // --- 开始按钮逻辑 ---
+        document.getElementById('start-btn').onclick = async () => {
+            const userId = document.getElementById('user-id').value;
+            if(!userId) return alert("请输入志愿者 ID");
+            
+            // 第一轮需要检测噪音
+            if (trial === 1) {
+                const isQuiet = await checkEnvironmentNoise();
+                if (!isQuiet) {
+                    alert("⚠️ 警告：当前环境底噪过大！\n请调整麦克风位置或更换安静环境后重试。");
+                    return; 
+                }
+            }
+
+            // 启动当前轮录音
+            await initAudio();
+
+            // 切换界面
             document.getElementById('setup-section').classList.add('hidden');
             document.getElementById('test-section').classList.remove('hidden');
             textarea.focus();
             renderText("");
+            logs = []; 
         };
 
-        // 事件捕获：包含 Backspace 的高精度记录
-        textarea.onkeydown = (e) => logs.push({type: 'down', key: e.key, ts: performance.now()});
-        textarea.onkeyup = (e) => logs.push({type: 'up', key: e.key, ts: performance.now()});
+        // --- 键盘事件监听 ---
+        textarea.onkeydown = (e) => {
+            if(e.key.length === 1 || e.key === "Backspace" || e.key === " ") {
+                logs.push({type: 'down', key: e.key, ts: performance.now()});
+            }
+        };
+        textarea.onkeyup = (e) => {
+            if(e.key.length === 1 || e.key === "Backspace" || e.key === " ") {
+                logs.push({type: 'up', key: e.key, ts: performance.now()});
+            }
+        };
 
+        // --- 进度与结束逻辑 ---
         textarea.oninput = () => {
             const val = textarea.value;
             renderText(val);
             document.getElementById('char-progress').textContent = `${val.length} / 81`;
             
             if(val.length === TARGET.length) {
+                // 1. 保存按键数据
                 trialsData.push({trial, logs: [...logs]});
+                
+                // 2. 停止当前轮的录音
+                if (mediaRecorder && mediaRecorder.state !== "inactive") {
+                    mediaRecorder.stop();
+                }
+
                 if(trial < 3) {
-                    alert(`第 ${trial} 轮完成，请准备进入下一轮。`);
-                    trial++; logs = []; textarea.value = ''; renderText("");
+                    alert(`第 ${trial} 轮完成！\n请准备进入下一轮。`);
+                    trial++; 
+                    textarea.value = ''; 
+                    renderText("");
                     document.getElementById('trial-info').textContent = `任务进度: ${trial} / 3`;
+                    textarea.focus();
+                    
+                    // 自动开启下一轮录音
+                    initAudio(); 
                 } else {
-                    exportZip();
+                    finishExperiment();
                 }
             }
         };
@@ -105,21 +213,60 @@
             logs = []; textarea.value = ''; renderText(""); textarea.focus();
         };
 
-        async function exportZip() {
+        // --- 导出与停止录音 ---
+        async function finishExperiment() {
             const zip = new JSZip();
             const id = document.getElementById('user-id').value;
             const kbd = document.getElementById('kbd-type').value;
-            trialsData.forEach((t, i) => {
-                zip.file(`${id}_${kbd}_T${i+1}.csv`, "type,key,ts\n" + t.logs.map(l => `${l.type},${l.key},${l.ts}`).join('\n'));
-            });
+
+            // 尝试将收集到的 WebM 转换为 WAV
+            let finalExt = '.webm';
+            let processedBlobs = [];
+
+            for (let i = 0; i < allAudioBlobs.length; i++) {
+                try {
+                    const arrayBuffer = await allAudioBlobs[i].arrayBuffer();
+                    const audioBuffer = await WavEncoder.decode(arrayBuffer);
+                    const wavArrayBuffer = await WavEncoder.encode(audioBuffer, { float: false, bitDepth: 16 });
+                    processedBlobs.push(new Blob([wavArrayBuffer], { type: 'audio/wav' }));
+                    finalExt = '.wav';
+                } catch (err) {
+                    console.warn("WAV 转换失败，使用原始 WebM");
+                    processedBlobs.push(allAudioBlobs[i]);
+                }
+            }
+
+            // 打包每一轮的数据
+            for (let i = 0; i < 3; i++) {
+                // 打包音频
+                if (processedBlobs[i]) {
+                    zip.file(`${id}_${kbd}_T${i+1}${finalExt}`, processedBlobs[i]);
+                }
+                // 打包 CSV
+                if (trialsData[i]) {
+                    zip.file(`${id}_${kbd}_T${i+1}.csv`, "type,key,ts\n" + trialsData[i].logs.map(l => `${l.type},${l.key},${l.ts}`).join('\n'));
+                }
+            }
+
+            // 触发下载
             const blob = await zip.generateAsync({type: "blob"});
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = `${id}_${kbd}_Data.zip`;
+            a.download = `${id}_${kbd}_Data_WithAudio.zip`;
             a.click();
-            alert("采集完成，文件已自动下载。感谢您的参与！");
+            
+            alert("采集完成！\n包含 3 份独立音频和 3 份 CSV 数据，文件已自动打包下载。");
             location.reload();
         }
+        
+        // 防止误触刷新
+        document.addEventListener('keydown', (e) => {
+            if (!document.getElementById('test-section').classList.contains('hidden') && e.key === 'F5') {
+                e.preventDefault();
+                alert("测试进行中，请勿刷新页面！");
+            }
+        });
+        document.getElementById('test-section').addEventListener('contextmenu', e => e.preventDefault());
     </script>
 </body>
 </html>
