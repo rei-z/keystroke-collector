@@ -28,11 +28,15 @@
     <main class="max-w-3xl w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
         <!-- Setup Section -->
         <section id="setup-section" class="space-y-6">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <input type="text" id="user-id" placeholder="志愿者 ID (如 P01)" class="w-full border rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <input type="text" id="user-id" placeholder="编号 (如 1)" inputmode="numeric" pattern="[0-9]*" class="w-full border rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500">
                 <select id="kbd-type" class="w-full border rounded-lg px-4 py-3 outline-none">
                     <option value="Laptop">笔记本薄膜键盘</option>
                     <option value="External">外接机械键盘</option>
+                </select>
+                <select id="env-type" class="w-full border rounded-lg px-4 py-3 outline-none">
+                    <option value="Quiet">安静环境</option>
+                    <option value="Noisy">噪声环境</option>
                 </select>
             </div>
             <button id="start-btn" class="w-full bg-blue-600 text-white font-bold py-3 rounded-xl hover:bg-blue-700 transition">开始第一轮测试</button>
@@ -58,8 +62,8 @@
         const TARGET = "continuous authentication secures my remote working portal using smart algorithms";
         let trial = 1, trialsData = [], logs = [];
         let mediaRecorder;
-        let currentAudioChunks = []; // 记录当前轮的音频
-        let allAudioBlobs = [];      // 保存所有轮的音频 Blob
+        let currentAudioChunks = [];
+        let allAudioBlobs = [];
         let audioStartTime = 0;
         
         // 噪音阈值
@@ -82,7 +86,7 @@
                 const bufferLength = analyser.frequencyBinCount;
                 const dataArray = new Uint8Array(bufferLength);
 
-                console.log("🎙️ 正在检测环境噪音，请保持安静 2 秒...");
+                console.log("正在检测环境噪音，请保持安静 2 秒...（当前环境：安静模式）");
                 setTimeout(() => {
                     analyser.getByteTimeDomainData(dataArray);
                     let sum = 0;
@@ -106,22 +110,21 @@
                     audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true } 
                 });
                 mediaRecorder = new MediaRecorder(stream);
-                currentAudioChunks = []; // 清空当前轮的音频缓存
+                currentAudioChunks = [];
                 
                 mediaRecorder.ondataavailable = event => {
                     if (event.data.size > 0) currentAudioChunks.push(event.data);
                 };
                 
-                // 当录音停止时，将音频保存起来
                 mediaRecorder.onstop = () => {
                     const audioBlob = new Blob(currentAudioChunks, { type: 'audio/webm' });
-                    allAudioBlobs.push(audioBlob); // 存入总列表
-                    console.log(`✅ 第 ${trial} 轮音频已保存`);
+                    allAudioBlobs.push(audioBlob);
+                    console.log(`第 ${trial} 轮音频已保存`);
                 };
 
                 mediaRecorder.start();
                 audioStartTime = performance.now();
-                console.log(`🎙️ 第 ${trial} 轮录音已开始`);
+                console.log(`第 ${trial} 轮录音已开始`);
             } catch (err) {
                 console.error("无法访问麦克风:", err);
                 alert("无法访问麦克风，请检查浏览器权限。");
@@ -143,20 +146,32 @@
 
         // --- 开始按钮逻辑 ---
         document.getElementById('start-btn').onclick = async () => {
-            const userId = document.getElementById('user-id').value;
-            if(!userId) return alert("请输入志愿者 ID");
+            const userId = document.getElementById('user-id').value.trim();
+            if(!userId || userId === '0') return alert("请输入有效的编号（不能为0）");
             
-            // 第一轮需要检测噪音
-            if (trial === 1) {
+            // 获取环境类型
+            const envType = document.getElementById('env-type').value;
+
+            // 仅在"安静环境"下进行噪音检测，"噪声环境"跳过检测
+            if (envType === 'Quiet') {
                 const isQuiet = await checkEnvironmentNoise();
                 if (!isQuiet) {
-                    alert("⚠️ 警告：当前环境底噪过大！\n请调整麦克风位置或更换安静环境后重试。");
+                    alert("警告：当前环境底噪过大！\n请调整麦克风位置或更换安静环境后重试。");
                     return; 
                 }
+            } else {
+                console.log("当前选择噪声环境，跳过噪音检测");
             }
+
+            // 生成时间戳
+            const now = new Date();
+            const timestamp = now.toISOString().replace(/[:.]/g, '-').replace('T', '_');
 
             // 启动当前轮录音
             await initAudio();
+
+            // 保存实验元数据（环境 + 时间戳）
+            const experimentMeta = { userId, kbdType: document.getElementById('kbd-type').value, envType, timestamp };
 
             // 切换界面
             document.getElementById('setup-section').classList.add('hidden');
@@ -184,11 +199,9 @@
             renderText(val);
             document.getElementById('char-progress').textContent = `${val.length} / 81`;
             
-            if(val.length === TARGET.length) {
-                // 1. 保存按键数据
+            if(val.length === TARGET.length && val === TARGET) {
                 trialsData.push({trial, logs: [...logs]});
                 
-                // 2. 停止当前轮的录音
                 if (mediaRecorder && mediaRecorder.state !== "inactive") {
                     mediaRecorder.stop();
                 }
@@ -201,7 +214,6 @@
                     document.getElementById('trial-info').textContent = `任务进度: ${trial} / 3`;
                     textarea.focus();
                     
-                    // 自动开启下一轮录音
                     initAudio(); 
                 } else {
                     finishExperiment();
@@ -218,6 +230,18 @@
             const zip = new JSZip();
             const id = document.getElementById('user-id').value;
             const kbd = document.getElementById('kbd-type').value;
+            const env = document.getElementById('env-type').value;
+            const now = new Date();
+            const timestamp = now.toISOString().replace(/[:.]/g, '-').replace('T', '_');
+
+            // 构建带元数据的 CSV 内容（合并所有轮次数据）
+            let csvContent = "userId,kbdType,envType,timestamp,key,time,code\n";
+            trialsData.forEach(t => {
+                t.logs.forEach(log => {
+                    csvContent += `${id},${kbd},${env},${timestamp},${log.key},${log.time},${log.code}\n`;
+                });
+            });
+            zip.file(`${id}_${kbd}_${env}_merged.csv`, csvContent);
 
             // 尝试将收集到的 WebM 转换为 WAV
             let finalExt = '.webm';
@@ -240,11 +264,11 @@
             for (let i = 0; i < 3; i++) {
                 // 打包音频
                 if (processedBlobs[i]) {
-                    zip.file(`${id}_${kbd}_T${i+1}${finalExt}`, processedBlobs[i]);
+                    zip.file(`${id}_${kbd}_${env}_T${i+1}${finalExt}`, processedBlobs[i]);
                 }
                 // 打包 CSV
                 if (trialsData[i]) {
-                    zip.file(`${id}_${kbd}_T${i+1}.csv`, "type,key,ts\n" + trialsData[i].logs.map(l => `${l.type},${l.key},${l.ts}`).join('\n'));
+                    zip.file(`${id}_${kbd}_${env}_T${i+1}.csv`, "type,key,ts\n" + trialsData[i].logs.map(l => `${l.type},${l.key},${l.ts}`).join('\n'));
                 }
             }
 
@@ -252,7 +276,7 @@
             const blob = await zip.generateAsync({type: "blob"});
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = `${id}_${kbd}_Data_WithAudio.zip`;
+            a.download = `${id}_${kbd}_${env}_${timestamp}.zip`;
             a.click();
             
             alert("采集完成！\n包含 3 份独立音频和 3 份 CSV 数据，文件已自动打包下载。");
@@ -267,6 +291,14 @@
             }
         });
         document.getElementById('test-section').addEventListener('contextmenu', e => e.preventDefault());
+
+        // --- 新增：参与者编号只允许输入数字，去掉前导零，不允许为0 ---
+        document.getElementById('user-id').addEventListener('input', function(e) {
+            // 先过滤非数字字符
+            this.value = this.value.replace(/[^0-9]/g, '');
+            // 去掉前导零（如 "01" → "1"，"007" → "7"），但如果全部是0则保留一个"0"供用户继续输入
+            this.value = this.value.replace(/^0+(?=.)/, '');
+        });
     </script>
 </body>
 </html>
